@@ -89,7 +89,7 @@ Replace the example addresses with the actual trusted proxy addresses in your de
 | Environment variable | Default | Allowed range | Purpose |
 |---|---:|---:|---|
 | `MAX_DOWNLOAD_MB` | `200` | 1–200 | Maximum download size accepted by the endpoint, in MiB |
-| `MAX_UPLOAD_BYTES` | `8388608` | 1 KiB–64 MiB | Maximum accepted upload request size |
+| `MAX_UPLOAD_BYTES` | `16777216` | 1 KiB–64 MiB | Maximum accepted upload request size |
 | `FORWARDED_ALLOW_IPS` | `127.0.0.1` in Docker | Trusted proxy IPs/networks | Controls which proxies Uvicorn trusts for forwarded client headers |
 
 Invalid numeric limit values stop application startup instead of silently accepting unsafe settings.
@@ -105,7 +105,9 @@ Invalid numeric limit values stop application startup instead of silently accept
 | `GET` | `/download?mb=100` | Streams the requested number of MiB |
 | `POST` | `/upload` | Receives an upload and returns the number of bytes read |
 
-The download endpoint defaults to 100 MiB per request. The frontend uses four concurrent download streams for an eight-second measurement window. The upload test uses three concurrent workers and an 8 MiB request payload per worker.
+Per-client rate limits are 120 requests per minute for `/ping` and `/download`, and 600 requests per minute for `/upload`. These limits are intended to support normal measurement traffic while constraining repeated requests.
+
+The download endpoint defaults to 100 MiB per request. The frontend uses four concurrent download streams for an eight-second measurement window. The upload test uses two concurrent workers and a 16 MiB request payload per worker by default; the actual request size adapts down to the configured server limit.
 
 ## Measurement methodology and limitations
 
@@ -141,7 +143,7 @@ GitHub Actions runs the API tests and JavaScript syntax check on pushes and pull
 The download and upload endpoints consume server bandwidth by design. Before making the service publicly available:
 
 - Deploy it on infrastructure with sufficient bandwidth and an explicit usage budget.
-- Keep the request size and per-IP rate limits enabled.
+- Keep the request size and per-IP rate limits enabled. SlowAPI's default in-memory rate-limit storage is process-local; use a shared storage backend such as Redis if you deploy multiple workers or replicas.
 - Configure trusted proxy IPs correctly so per-IP rate limiting uses the real client address.
 - Monitor bandwidth, concurrency, error rates and server resource usage.
 - Consider additional global concurrency and abuse controls for a public deployment.
