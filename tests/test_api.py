@@ -48,3 +48,21 @@ def test_upload_rejects_oversize():
     response = client.post("/upload", content=payload)
     assert response.status_code == 413
     assert response.json()["detail"] == "Payload too large"
+
+
+
+def test_homepage_references_frontend_assets():
+    response = client.get("/")
+    assert response.status_code == 200
+    assert "/static/style.css" in response.text
+    assert "/static/app.js" in response.text
+
+
+def test_frontend_assets_are_served():
+    css_response = client.get("/static/style.css")
+    js_response = client.get("/static/app.js")
+
+    assert css_response.status_code == 200
+    assert "text/css" in css_response.headers["content-type"]
+    assert js_response.status_code == 200
+    assert "javascript" in js_response.headers["content-type"]
