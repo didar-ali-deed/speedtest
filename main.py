@@ -44,7 +44,7 @@ MAX_DOWNLOAD_MB = bounded_env_int(
 )
 MAX_UPLOAD_BYTES = bounded_env_int(
     "MAX_UPLOAD_BYTES",
-    8 * 1024 * 1024,
+    16 * 1024 * 1024,
     minimum=1024,
     maximum=MAX_UPLOAD_BYTES_HARD_LIMIT,
 )
@@ -94,7 +94,7 @@ async def ping(request: Request) -> JSONResponse:
 
 
 @app.get("/download")
-@limiter.limit("60/minute")
+@limiter.limit("120/minute")
 async def download(
     request: Request,
     mb: int = Query(DEFAULT_DOWNLOAD_MB, ge=1, le=MAX_DOWNLOAD_MB),
@@ -115,7 +115,7 @@ async def download(
 
 
 @app.post("/upload")
-@limiter.limit("300/minute")
+@limiter.limit("600/minute")
 async def upload(request: Request) -> JSONResponse:
     # Reject oversized requests before consuming their body when the client
     # supplies Content-Length. The streamed check below remains authoritative
