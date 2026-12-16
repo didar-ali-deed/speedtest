@@ -85,12 +85,12 @@
       const summary = document.createElement("span");
       summary.className = "history-summary";
       summary.textContent =
-        \`↓ \${item.download.toFixed(1)} Mbps  ↑ \${item.upload.toFixed(1)} Mbps\`;
+        `↓ ${item.download.toFixed(1)} Mbps  ↑ ${item.upload.toFixed(1)} Mbps`;
 
       const latency = document.createElement("span");
       latency.className = "history-latency";
       latency.textContent =
-        \`HTTP latency \${item.ping.toFixed(1)} ms · jitter \${item.jitter.toFixed(1)} ms · \${Number.isFinite(item.failureRate) ? item.failureRate.toFixed(1) + "% failed" : "probe failures not recorded"}\`;
+        `HTTP latency ${item.ping.toFixed(1)} ms · jitter ${item.jitter.toFixed(1)} ms · ${Number.isFinite(item.failureRate) ? item.failureRate.toFixed(1) + "% failed" : "probe failures not recorded"}`;
 
       details.append(date, summary, latency);
       entry.append(details);
@@ -116,7 +116,7 @@
 
     const warmup = await fetch("/ping", { cache: "no-store" });
     if (!warmup.ok) {
-      throw new Error(\`Latency warm-up failed (HTTP \${warmup.status})\`);
+      throw new Error(`Latency warm-up failed (HTTP ${warmup.status})`);
     }
 
     const samples = [];
@@ -128,7 +128,7 @@
       const startedAt = performance.now();
 
       try {
-        const response = await fetch(\`/ping?r=\${Math.random()}\`, {
+        const response = await fetch(`/ping?r=${Math.random()}`, {
           cache: "no-store",
           signal: controller.signal,
         });
@@ -145,7 +145,7 @@
     }
 
     if (samples.length < 2) {
-      throw new Error(\`Only \${samples.length} latency probes succeeded\`);
+      throw new Error(`Only ${samples.length} latency probes succeeded`);
     }
 
     const jitter =
@@ -379,7 +379,7 @@
       saveHistory(result);
     } catch (error) {
       setStage("");
-      setStatus(\`Test failed · \${error.message}\`, "error");
+      setStatus(`Test failed · ${error.message}`, "error");
     } finally {
       startButton.disabled = false;
       startButton.textContent = "Run test again";
@@ -389,13 +389,13 @@
   function resultText(result) {
     return [
       "SpeedTest results",
-      \`Download: \${result.download.toFixed(1)} Mbps\`,
-      \`Upload: \${result.upload.toFixed(1)} Mbps\`,
-      \`HTTP latency: \${result.ping.toFixed(1)} ms\`,
-      \`HTTP jitter estimate: \${result.jitter.toFixed(1)} ms\`,
-      \`Failed HTTP probes: \${result.failureRate.toFixed(1)}%\`,
-      \`Tested: \${new Date().toLocaleString()}\`,
-    ].join("\\n");
+      `Download: ${result.download.toFixed(1)} Mbps`,
+      `Upload: ${result.upload.toFixed(1)} Mbps`,
+      `HTTP latency: ${result.ping.toFixed(1)} ms`,
+      `HTTP jitter estimate: ${result.jitter.toFixed(1)} ms`,
+      `Failed HTTP probes: ${result.failureRate.toFixed(1)}%`,
+      `Tested: ${new Date().toLocaleString()}`,
+    ].join("\n");
   }
 
   $("share-result").addEventListener("click", async () => {
@@ -435,7 +435,7 @@
       "failed_http_probes_percent",
     ];
     const escapeCell = (value) =>
-      \`"\${String(value ?? "").replace(/"/g, '""')}"\`;
+      `"${String(value ?? "").replace(/"/g, '""')}"`;
     const rows = history.map((item) => [
       item.timestamp,
       item.download,
@@ -446,7 +446,7 @@
     ]);
     const csv = [columns, ...rows]
       .map((row) => row.map(escapeCell).join(","))
-      .join("\\r\\n");
+      .join("\r\n");
     const objectUrl = URL.createObjectURL(
       new Blob([csv], { type: "text/csv;charset=utf-8" }),
     );
