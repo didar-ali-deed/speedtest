@@ -10,9 +10,56 @@
   const GAUGE_CIRCUMFERENCE = 2 * Math.PI * 112;
   const stages = ["latency", "download", "upload"];
   let latestResult = null;
+  let testConfig = null;
 
   const mbps = (bytes, milliseconds) =>
     (bytes * 8) / 1e6 / (milliseconds / 1000);
+
+  async function loadTestConfig() {
+    if (testConfig) return testConfig;
+
+    const response = await fetch("/config", { cache: "no-store" });
+    if (!response.ok) {
+      throw new Error(\`Could not load test configuration (HTTP \${response.status})\`);
+    }
+
+    const config = await response.json();
+    const downloadMb = Number(config.default_download_mb);
+    const maxUploadBytes = Number(config.max_upload_bytes);
+
+    if (
+      !Number.isInteger(downloadMb) ||
+      downloadMb < 1 ||
+      downloadMb > 200 ||
+      !Number.isInteger(maxUploadBytes) ||
+      maxUploadBytes < 1024 ||
+      maxUploadBytes > 64 * 1024 * 1024
+    ) {
+      throw new Error("Server returned invalid test limits");
+    }
+
+    testConfig = {
+      downloadMb,
+      uploadBytes: Math.min(8 * 1024 * 1024, maxUploadBytes),
+    };
+    return testConfig;
+  }
+
+  function createUploadBody(maxUploadBytes) {
+    const targetBytes = Math.min(8 * 1024 * 1024, maxUploadBytes);
+    const chunkSize = Math.min(65536, targetBytes);
+    const randomChunk = crypto.getRandomValues(new Uint8Array(chunkSize));
+    const parts = [];
+    let remaining = targetBytes;
+
+    while (remaining > 0) {
+      const length = Math.min(chunkSize, remaining);
+      parts.push(length === chunkSize ? randomChunk : randomChunk.slice(0, length));
+      remaining -= length;
+    }
+
+    return new Blob(parts);
+  }
 
   function setGauge(value, unit, maxValue = 1000) {
     const safeValue = Number.isFinite(value) ? Math.max(0, value) : 0;
@@ -175,7 +222,7 @@
     };
   }
 
-  async function testDownload() {
+  async function testDownload(downloadMb) {
     const controller = new AbortController();
     let totalBytes = 0;
     const startedAt = performance.now();
@@ -189,7 +236,7 @@
       try {
         while (!controller.signal.aborted) {
           const response = await fetch(
-            `/download?mb=100&r=${Math.random()}`,
+            `/download?mb=${downloadMb}&r=${Math.random()}`,
             { cache: "no-store", signal: controller.signal },
           );
 
@@ -235,11 +282,8 @@
     return mbps(totalBytes, Math.max(1, elapsed));
   }
 
-  async function testUpload() {
-    const randomPayload = crypto.getRandomValues(new Uint8Array(65536));
-    const body = new Blob(
-      Array.from({ length: 128 }, () => new Blob([randomPayload])),
-    ); // 8 MiB per request
+  async function testUpload(maxUploadBytes) {
+    const body = createUploadBody(maxUploadBytes);
 
     let acknowledgedBytes = 0;
     let inFlightBytes = 0;
@@ -356,10 +400,12 @@
       $(id).textContent = "—";
     });
     setStage("latency");
-    setStatus("Measuring HTTP latency", "working");
+    setStatus("Preparing test", "working");
     setGauge(0, "ms", 100);
 
     try {
+      const config = await loadTestConfig();
+      setStatus("Measuring HTTP latency", "working");
       const { median, jitter, failureRate } = await testPing();
       $("ping").textContent = median.toFixed(1);
       $("jitter").textContent = jitter.toFixed(1);
@@ -368,12 +414,12 @@
       setStage("download");
       setStatus("Measuring download speed", "working");
 
-      const download = await testDownload();
+      const download = await testDownload(config.downloadMb);
       $("down").textContent = download.toFixed(1);
       setStage("upload");
       setStatus("Measuring upload speed", "working");
 
-      const upload = await testUpload();
+      const upload = await testUpload(config.uploadBytes);
       $("up").textContent = upload.toFixed(1);
 
       const result = {
