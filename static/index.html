@@ -1,240 +1,189 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Measure your internet download speed, upload speed, ping and jitter."
+    />
+    <meta name="theme-color" content="#080d17" />
+    <title>SpeedTest — Internet Speed & Network Diagnostics</title>
+    <link rel="stylesheet" href="/static/style.css" />
+    <script src="/static/app.js" defer></script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="SpeedTest home">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="23" height="23" fill="none">
+              <path
+                d="M4.5 16.5a8 8 0 1 1 15 0"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+              />
+              <path
+                d="m12 13 4.3-4"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+              />
+              <circle cx="12" cy="13" r="1.6" fill="currentColor" />
+            </svg>
+          </span>
+          <span>
+            <span class="brand-name">SPEEDTEST</span>
+            <span class="brand-caption">Internet diagnostics</span>
+          </span>
+        </a>
+        <div class="connection-label">
+          <span class="connection-dot" aria-hidden="true"></span>
+          Browser-based test
+        </div>
+      </header>
 
-<head>
- <meta charset="utf-8">
- <meta name="viewport" content="width=device-width, initial-scale=1">
- <title>Speed Test</title>
- <script src="https://cdn.tailwindcss.com/3.4.17"></script>
-</head>
+      <section class="page-heading" aria-labelledby="page-title">
+        <p class="eyebrow">Network performance</p>
+        <h1 id="page-title">Check your internet connection.</h1>
+        <p>
+          Measure your connection's download speed, upload speed, latency and
+          jitter with a quick browser-based test.
+        </p>
+      </section>
 
-<body class="bg-slate-900 text-slate-100 min-h-screen flex items-center justify-center p-4">
- <main class="w-full max-w-md bg-slate-800 rounded-2xl p-6 shadow-xl">
-  <h1 class="text-xl font-semibold mb-4">Speed Test</h1>
-  <div class="grid grid-cols-3 gap-3 text-center mb-6">
-   <div class="bg-slate-700 rounded-lg p-3">
-    <div class="text-xs text-slate-400">Ping (ms)</div>
-    <div id="ping" class="text-2xl font-mono">-</div>
-   </div>
-   <div class="bg-slate-700 rounded-lg p-3">
-    <div class="text-xs text-slate-400">Download (Mbps)</div>
-    <div id="down" class="text-2xl font-mono">-</div>
-   </div>
-   <div class="bg-slate-700 rounded-lg p-3">
-    <div class="text-xs text-slate-400">Upload (Mbps)</div>
-    <div id="up" class="text-2xl font-mono">-</div>
-   </div>
-  </div>
-  <div class="text-xs text-slate-400 mb-4">Jitter: <span id="jitter">-</span> ms &middot; <span id="status">Idle</span>
-  </div>
-  <button id="start"
-   class="w-full bg-sky-500 hover:bg-sky-400 disabled:opacity-50 rounded-lg py-2 font-medium">Start</button>
- </main>
- <script>
-  const $ = (id) => document.getElementById(id);
-  const DURATION_MS = 8000;
-  const STREAMS = 4;
-  const mbps = (bytes, ms) => ((bytes * 8) / 1e6) / (ms / 1000);
+      <main class="dashboard">
+        <section class="panel tester-panel" aria-labelledby="tester-title">
+          <div class="panel-heading">
+            <h2 id="tester-title">Internet speed test</h2>
+            <span class="test-mode">Live measurement</span>
+          </div>
 
-  async function testPing(n = 10) {
-   if (!Number.isInteger(n) || n < 2) {
-    throw new Error("Ping test requires at least two samples");
-   }
+          <div class="gauge-wrap">
+            <svg
+              class="gauge"
+              viewBox="0 0 250 250"
+              role="img"
+              aria-label="Live speed measurement gauge"
+            >
+              <defs>
+                <linearGradient id="gauge-gradient" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#48d8ee" />
+                  <stop offset="100%" stop-color="#5899ff" />
+                </linearGradient>
+              </defs>
+              <circle class="gauge-track" cx="125" cy="125" r="112" />
+              <circle
+                id="gauge-progress"
+                class="gauge-progress"
+                cx="125"
+                cy="125"
+                r="112"
+                stroke-dasharray="703.72"
+                stroke-dashoffset="703.72"
+              />
+              <circle class="gauge-center" cx="125" cy="125" r="91" />
+              <text id="gauge-value" class="gauge-copy" x="125" y="124">—</text>
+              <text id="gauge-unit" class="gauge-unit" x="125" y="149">READY</text>
+              <text class="gauge-caption" x="125" y="174">CURRENT READING</text>
+            </svg>
+          </div>
 
-   const samples = [];
-   const warmup = await fetch("/ping", { cache: "no-store" });
-   if (!warmup.ok) throw new Error(`Ping warm-up failed (HTTP ${warmup.status})`);
+          <p id="status" class="status-line" role="status" aria-live="polite" data-state="idle">
+            Ready when you are.
+          </p>
 
-   for (let i = 0; i < n; i++) {
-    const startedAt = performance.now();
-    const response = await fetch("/ping?" + Math.random(), { cache: "no-store" });
-    if (!response.ok) throw new Error(`Ping request failed (HTTP ${response.status})`);
-    samples.push(performance.now() - startedAt);
-   }
+          <button id="start" class="start-button" type="button">
+            Start speed test
+          </button>
 
-   // Jitter uses consecutive samples in measurement order, not sorted values.
-   const jitter = samples.slice(1).reduce(
-    (sum, value, index) => sum + Math.abs(value - samples[index]),
-    0
-   ) / (samples.length - 1);
+          <div class="stage-list" aria-label="Test stages">
+            <div class="stage" data-stage="latency">
+              <span class="stage-number">1</span>
+              <span>Latency</span>
+            </div>
+            <div class="stage" data-stage="download">
+              <span class="stage-number">2</span>
+              <span>Download</span>
+            </div>
+            <div class="stage" data-stage="upload">
+              <span class="stage-number">3</span>
+              <span>Upload</span>
+            </div>
+          </div>
+        </section>
 
-   const sorted = [...samples].sort((a, b) => a - b);
-   const middle = Math.floor(sorted.length / 2);
-   const median = sorted.length % 2
-    ? sorted[middle]
-    : (sorted[middle - 1] + sorted[middle]) / 2;
+        <div class="side-column">
+          <section class="panel results-panel" aria-labelledby="results-title">
+            <div class="section-title">
+              <h2 id="results-title">Your results</h2>
+              <span class="section-note">Mbps · ms</span>
+            </div>
 
-   return { median, jitter };
-  }
+            <div class="metric-grid">
+              <article class="metric-card">
+                <div class="metric-label">
+                  <span class="metric-dot" aria-hidden="true"></span>
+                  Download
+                </div>
+                <div class="metric-value">
+                  <span id="down">—</span>
+                  <span class="metric-unit">Mbps</span>
+                </div>
+              </article>
 
-  async function testDownload() {
-   const controller = new AbortController();
-   let total = 0;
-   const startedAt = performance.now();
+              <article class="metric-card">
+                <div class="metric-label">
+                  <span class="metric-dot" aria-hidden="true"></span>
+                  Upload
+                </div>
+                <div class="metric-value">
+                  <span id="up">—</span>
+                  <span class="metric-unit">Mbps</span>
+                </div>
+              </article>
 
-   const worker = async () => {
-    try {
-     while (!controller.signal.aborted) {
-      const response = await fetch(
-       `/download?mb=100&r=${Math.random()}`,
-       { cache: "no-store", signal: controller.signal }
-      );
+              <article class="metric-card">
+                <div class="metric-label">
+                  <span class="metric-dot" aria-hidden="true"></span>
+                  Ping
+                </div>
+                <div class="metric-value">
+                  <span id="ping">—</span>
+                  <span class="metric-unit">ms</span>
+                </div>
+              </article>
 
-      if (!response.ok) {
-       throw new Error(`Download request failed (HTTP ${response.status})`);
-      }
-      if (!response.body) {
-       throw new Error("Streaming response is not available in this browser");
-      }
+              <article class="metric-card">
+                <div class="metric-label">
+                  <span class="metric-dot" aria-hidden="true"></span>
+                  Jitter
+                </div>
+                <div class="metric-value">
+                  <span id="jitter">—</span>
+                  <span class="metric-unit">ms</span>
+                </div>
+              </article>
+            </div>
+          </section>
 
-      const reader = response.body.getReader();
-      try {
-       while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        total += value.byteLength;
-        $("down").textContent = mbps(
-         total,
-         Math.max(1, performance.now() - startedAt)
-        ).toFixed(1);
-       }
-      } finally {
-       reader.releaseLock();
-      }
-     }
-    } catch (error) {
-     if (error.name !== "AbortError") {
-      controller.abort();
-      throw error;
-     }
-    }
-   };
+          <section class="panel history-panel" aria-labelledby="history-title">
+            <div class="section-title">
+              <h2 id="history-title">Recent tests</h2>
+              <span class="section-note">Saved on this device</span>
+            </div>
+            <ol id="history-list" class="history-list">
+              <li class="history-empty">Your completed tests will appear here.</li>
+            </ol>
+          </section>
+        </div>
+      </main>
 
-   const timer = setTimeout(() => controller.abort(), DURATION_MS);
-   try {
-    await Promise.all(Array.from({ length: STREAMS }, worker));
-   } finally {
-    clearTimeout(timer);
-    controller.abort();
-   }
-
-   const elapsed = Math.min(DURATION_MS, performance.now() - startedAt);
-   if (total === 0) throw new Error("No download data was received");
-   return mbps(total, Math.max(1, elapsed));
-  }
-
-  async function testUpload() {
-   const payload = new Blob([crypto.getRandomValues(new Uint8Array(65536))]);
-   const body = new Blob(Array(128).fill(payload)); // 8 MiB per request
-   let acknowledgedBytes = 0;
-   let stopped = false;
-   const xhrs = new Set();
-   const startedAt = performance.now();
-
-   const sendUpload = () => new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    let settled = false;
-    xhrs.add(xhr);
-
-    const finish = (error, bytes = 0) => {
-     if (settled) return;
-     settled = true;
-     xhrs.delete(xhr);
-
-     if (error) {
-      reject(error);
-      return;
-     }
-
-     acknowledgedBytes += bytes;
-     $("up").textContent = mbps(
-      acknowledgedBytes,
-      Math.max(1, performance.now() - startedAt)
-     ).toFixed(1);
-     resolve();
-    };
-
-    xhr.onload = () => {
-     if (xhr.status < 200 || xhr.status >= 300) {
-      finish(new Error(`Upload request failed (HTTP ${xhr.status})`));
-      return;
-     }
-
-     try {
-      const result = JSON.parse(xhr.responseText);
-      if (!Number.isSafeInteger(result.received) || result.received < 0 ||
-          result.received > body.size) {
-       throw new Error("Server returned an invalid upload byte count");
-      }
-      finish(null, result.received);
-     } catch (error) {
-      finish(error);
-     }
-    };
-
-    xhr.onerror = () => finish(new Error("Upload network error"));
-    xhr.onabort = () => finish(
-     stopped ? null : new Error("Upload was cancelled unexpectedly")
-    );
-
-    xhr.open("POST", "/upload");
-    xhr.send(body);
-   });
-
-   const worker = async () => {
-    while (!stopped) {
-     await sendUpload();
-    }
-   };
-
-   const timer = setTimeout(() => {
-    stopped = true;
-    xhrs.forEach((xhr) => xhr.abort());
-   }, DURATION_MS);
-
-   try {
-    await Promise.all(Array.from({ length: 3 }, worker));
-   } catch (error) {
-    stopped = true;
-    xhrs.forEach((xhr) => xhr.abort());
-    throw error;
-   } finally {
-    clearTimeout(timer);
-    stopped = true;
-    xhrs.forEach((xhr) => xhr.abort());
-   }
-
-   const elapsed = Math.min(DURATION_MS, performance.now() - startedAt);
-   if (acknowledgedBytes === 0) {
-    throw new Error("The server did not confirm any uploaded data");
-   }
-   return mbps(acknowledgedBytes, Math.max(1, elapsed));
-  }
-
-  $("start").onclick = async () => {
-   const button = $("start");
-   button.disabled = true;
-   ["ping", "down", "up", "jitter"].forEach((id) => ($(id).textContent = "-"));
-
-   try {
-    $("status").textContent = "Testing latency...";
-    const { median, jitter } = await testPing();
-    $("ping").textContent = median.toFixed(1);
-    $("jitter").textContent = jitter.toFixed(1);
-
-    $("status").textContent = "Testing download...";
-    $("down").textContent = (await testDownload()).toFixed(1);
-
-    $("status").textContent = "Testing upload...";
-    $("up").textContent = (await testUpload()).toFixed(1);
-    $("status").textContent = "Done";
-   } catch (error) {
-    $("status").textContent = "Error: " + error.message;
-   } finally {
-    button.disabled = false;
-   }
-  };
- </script>
-</body>
-
+      <footer class="footer">
+        <span><strong>SpeedTest</strong> · Browser-based network measurements</span>
+        <span>Results depend on your device, network and test server.</span>
+      </footer>
+    </div>
+  </body>
 </html>
