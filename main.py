@@ -37,7 +37,7 @@ def bounded_env_int(
 
 MAX_DOWNLOAD_MB = bounded_env_int(
     "MAX_DOWNLOAD_MB",
-    100,
+    200,
     minimum=1,
     maximum=MAX_DOWNLOAD_MB_HARD_LIMIT,
 )
