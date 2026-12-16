@@ -48,6 +48,7 @@ MAX_UPLOAD_BYTES = bounded_env_int(
     minimum=1024,
     maximum=MAX_UPLOAD_BYTES_HARD_LIMIT,
 )
+DEFAULT_DOWNLOAD_MB = min(100, MAX_DOWNLOAD_MB)
 
 NO_CACHE = {
     "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0, no-transform",
@@ -73,6 +74,19 @@ async def health() -> JSONResponse:
     return JSONResponse({"status": "ok"})
 
 
+@app.get("/config")
+async def config() -> JSONResponse:
+    """Expose bounded test limits so the browser respects server settings."""
+    return JSONResponse(
+        {
+            "default_download_mb": DEFAULT_DOWNLOAD_MB,
+            "max_download_mb": MAX_DOWNLOAD_MB,
+            "max_upload_bytes": MAX_UPLOAD_BYTES,
+        },
+        headers=NO_CACHE,
+    )
+
+
 @app.get("/ping")
 @limiter.limit("120/minute")
 async def ping(request: Request) -> JSONResponse:
@@ -83,7 +97,7 @@ async def ping(request: Request) -> JSONResponse:
 @limiter.limit("60/minute")
 async def download(
     request: Request,
-    mb: int = Query(100, ge=1, le=MAX_DOWNLOAD_MB),
+    mb: int = Query(DEFAULT_DOWNLOAD_MB, ge=1, le=MAX_DOWNLOAD_MB),
 ) -> StreamingResponse:
     async def stream():
         for _ in range(mb):
