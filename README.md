@@ -100,6 +100,7 @@ Invalid numeric limit values stop application startup instead of silently accept
 |---|---|---|
 | `GET` | `/` | Serves the web interface |
 | `GET` | `/health` | Lightweight health check |
+| `GET` | `/config` | Returns bounded transfer limits used by the browser |
 | `GET` | `/ping` | HTTP latency probe |
 | `GET` | `/download?mb=100` | Streams the requested number of MiB |
 | `POST` | `/upload` | Receives an upload and returns the number of bytes read |
