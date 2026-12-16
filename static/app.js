@@ -4,7 +4,7 @@
   const $ = (id) => document.getElementById(id);
   const DURATION_MS = 8000;
   const STREAMS = 4;
-  const UPLOAD_WORKERS = 3;
+  const UPLOAD_WORKERS = 2;
   const HISTORY_KEY = "speedtest.history.v1";
   const HISTORY_LIMIT = 10;
   const GAUGE_CIRCUMFERENCE = 2 * Math.PI * 112;
@@ -40,13 +40,13 @@
 
     testConfig = {
       downloadMb,
-      uploadBytes: Math.min(8 * 1024 * 1024, maxUploadBytes),
+      uploadBytes: Math.min(16 * 1024 * 1024, maxUploadBytes),
     };
     return testConfig;
   }
 
   function createUploadBody(maxUploadBytes) {
-    const targetBytes = Math.min(8 * 1024 * 1024, maxUploadBytes);
+    const targetBytes = Math.min(16 * 1024 * 1024, maxUploadBytes);
     const chunkSize = Math.min(65536, targetBytes);
     const randomChunk = crypto.getRandomValues(new Uint8Array(chunkSize));
     const parts = [];
