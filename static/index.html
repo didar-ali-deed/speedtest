@@ -1,128 +1,203 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Measure your internet download speed, upload speed, ping and jitter."
+    />
+    <meta name="theme-color" content="#080d17" />
+    <title>SpeedTest — Internet Speed & Network Diagnostics</title>
+    <link rel="stylesheet" href="/static/style.css" />
+    <script src="/static/app.js" defer></script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="SpeedTest home">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="23" height="23" fill="none">
+              <path
+                d="M4.5 16.5a8 8 0 1 1 15 0"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+              />
+              <path
+                d="m12 13 4.3-4"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+              />
+              <circle cx="12" cy="13" r="1.6" fill="currentColor" />
+            </svg>
+          </span>
+          <span>
+            <span class="brand-name">SPEEDTEST</span>
+            <span class="brand-caption">Internet diagnostics</span>
+          </span>
+        </a>
+        <div class="connection-label">
+          <span class="connection-dot" aria-hidden="true"></span>
+          Browser-based test
+        </div>
+      </header>
 
-<head>
- <meta charset="utf-8">
- <meta name="viewport" content="width=device-width, initial-scale=1">
- <title>Speed Test</title>
- <script src="https://cdn.tailwindcss.com/3.4.17"></script>
-</head>
+      <section class="page-heading" aria-labelledby="page-title">
+        <p class="eyebrow">Network performance</p>
+        <h1 id="page-title">Check your internet connection.</h1>
+        <p>
+          Measure your connection's download speed, upload speed, latency and
+          jitter with a quick browser-based test.
+        </p>
+      </section>
 
-<body class="bg-slate-900 text-slate-100 min-h-screen flex items-center justify-center p-4">
- <main class="w-full max-w-md bg-slate-800 rounded-2xl p-6 shadow-xl">
-  <h1 class="text-xl font-semibold mb-4">Speed Test</h1>
-  <div class="grid grid-cols-3 gap-3 text-center mb-6">
-   <div class="bg-slate-700 rounded-lg p-3">
-    <div class="text-xs text-slate-400">Ping (ms)</div>
-    <div id="ping" class="text-2xl font-mono">-</div>
-   </div>
-   <div class="bg-slate-700 rounded-lg p-3">
-    <div class="text-xs text-slate-400">Download (Mbps)</div>
-    <div id="down" class="text-2xl font-mono">-</div>
-   </div>
-   <div class="bg-slate-700 rounded-lg p-3">
-    <div class="text-xs text-slate-400">Upload (Mbps)</div>
-    <div id="up" class="text-2xl font-mono">-</div>
-   </div>
-  </div>
-  <div class="text-xs text-slate-400 mb-4">Jitter: <span id="jitter">-</span> ms &middot; <span id="status">Idle</span>
-  </div>
-  <button id="start"
-   class="w-full bg-sky-500 hover:bg-sky-400 disabled:opacity-50 rounded-lg py-2 font-medium">Start</button>
- </main>
- <script>
-  const $ = (id) => document.getElementById(id);
-  const DURATION_MS = 8000;
-  const STREAMS = 4;
-  const mbps = (bytes, ms) => ((bytes * 8) / 1e6) / (ms / 1000);
+      <main class="dashboard">
+        <section class="panel tester-panel" aria-labelledby="tester-title">
+          <div class="panel-heading">
+            <h2 id="tester-title">Internet speed test</h2>
+            <span class="test-mode">Live measurement</span>
+          </div>
 
-  async function testPing(n = 10) {
-   const rtts = [];
-   await fetch("/ping", { cache: "no-store" }); // warm up connection
-   for (let i = 0; i < n; i++) {
-    const t = performance.now();
-    await fetch("/ping?" + Math.random(), { cache: "no-store" });
-    rtts.push(performance.now() - t);
-   }
-   rtts.sort((a, b) => a - b);
-   const median = rtts[Math.floor(n / 2)];
-   const jitter = rtts.slice(1).reduce((s, v, i) => s + Math.abs(v - rtts[i]), 0) / (n - 1);
-   return { median, jitter };
-  }
+          <div class="gauge-wrap">
+            <svg
+              class="gauge"
+              viewBox="0 0 250 250"
+              role="img"
+              aria-label="Live speed measurement gauge"
+            >
+              <defs>
+                <linearGradient id="gauge-gradient" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#48d8ee" />
+                  <stop offset="100%" stop-color="#5899ff" />
+                </linearGradient>
+              </defs>
+              <circle class="gauge-track" cx="125" cy="125" r="112" />
+              <circle
+                id="gauge-progress"
+                class="gauge-progress"
+                cx="125"
+                cy="125"
+                r="112"
+                stroke-dasharray="703.72"
+                stroke-dashoffset="703.72"
+              />
+              <circle class="gauge-center" cx="125" cy="125" r="91" />
+              <text id="gauge-value" class="gauge-copy" x="125" y="124">—</text>
+              <text id="gauge-unit" class="gauge-unit" x="125" y="149">READY</text>
+              <text class="gauge-caption" x="125" y="174">CURRENT READING</text>
+            </svg>
+          </div>
 
-  async function testDownload() {
-   const ctrl = new AbortController();
-   let total = 0;
-   const start = performance.now();
-   const timer = setTimeout(() => ctrl.abort(), DURATION_MS);
-   const worker = async () => {
-    try {
-     while (!ctrl.signal.aborted) {
-      const res = await fetch(`/download?mb=100&r=${Math.random()}`, { cache: "no-store", signal: ctrl.signal });
-      const reader = res.body.getReader();
-      for (; ;) {
-       const { done, value } = await reader.read();
-       if (done) break;
-       total += value.length;
-       $("down").textContent = mbps(total, performance.now() - start).toFixed(1);
-      }
-     }
-    } catch (e) { if (e.name !== "AbortError") throw e; }
-   };
-   await Promise.all(Array.from({ length: STREAMS }, worker));
-   clearTimeout(timer);
-   return mbps(total, performance.now() - start);
-  }
+          <p id="status" class="status-line" role="status" aria-live="polite" data-state="idle">
+            Ready when you are.
+          </p>
 
-  async function testUpload() {
-   const payload = new Blob([crypto.getRandomValues(new Uint8Array(65536))]);
-   const body = new Blob(Array(128).fill(payload)); // 8 MiB
-   let total = 0, aborted = false;
-   const xhrs = new Set();
-   const start = performance.now();
-   const timer = setTimeout(() => { aborted = true; xhrs.forEach((x) => x.abort()); }, DURATION_MS);
-   const worker = async () => {
-    while (!aborted) {
-     await new Promise((resolve) => {
-      const xhr = new XMLHttpRequest();
-      xhrs.add(xhr);
-      let last = 0;
-      xhr.upload.onprogress = (e) => {
-       total += e.loaded - last; last = e.loaded;
-       $("up").textContent = mbps(total, performance.now() - start).toFixed(1);
-      };
-      xhr.onloadend = () => { xhrs.delete(xhr); resolve(); };
-      xhr.open("POST", "/upload");
-      xhr.send(body);
-     });
-    }
-   };
-   await Promise.all(Array.from({ length: 3 }, worker));
-   clearTimeout(timer);
-   return mbps(total, performance.now() - start);
-  }
+          <button id="start" class="start-button" type="button">
+            Start speed test
+          </button>
 
-  $("start").onclick = async () => {
-   const btn = $("start");
-   btn.disabled = true;
-   ["ping", "down", "up", "jitter"].forEach((id) => ($(id).textContent = "-"));
-   try {
-    $("status").textContent = "Testing latency...";
-    const { median, jitter } = await testPing();
-    $("ping").textContent = median.toFixed(0);
-    $("jitter").textContent = jitter.toFixed(1);
-    $("status").textContent = "Testing download...";
-    $("down").textContent = (await testDownload()).toFixed(1);
-    $("status").textContent = "Testing upload...";
-    $("up").textContent = (await testUpload()).toFixed(1);
-    $("status").textContent = "Done";
-   } catch (e) {
-    $("status").textContent = "Error: " + e.message;
-   } finally {
-    btn.disabled = false;
-   }
-  };
- </script>
-</body>
+          <div class="stage-list" aria-label="Test stages">
+            <div class="stage" data-stage="latency">
+              <span class="stage-number">1</span>
+              <span>Latency</span>
+            </div>
+            <div class="stage" data-stage="download">
+              <span class="stage-number">2</span>
+              <span>Download</span>
+            </div>
+            <div class="stage" data-stage="upload">
+              <span class="stage-number">3</span>
+              <span>Upload</span>
+            </div>
+          </div>
+        </section>
 
+        <div class="side-column">
+          <section class="panel results-panel" aria-labelledby="results-title">
+            <div class="section-title">
+              <h2 id="results-title">Your results</h2>
+              <button id="share-result" class="quiet-button share-button" type="button" hidden>Share results</button>
+            </div>
+
+            <div class="metric-grid">
+              <article class="metric-card">
+                <div class="metric-label">
+                  <span class="metric-dot" aria-hidden="true"></span>
+                  Download
+                </div>
+                <div class="metric-value">
+                  <span id="down">—</span>
+                  <span class="metric-unit">Mbps</span>
+                </div>
+              </article>
+
+              <article class="metric-card">
+                <div class="metric-label">
+                  <span class="metric-dot" aria-hidden="true"></span>
+                  Upload
+                </div>
+                <div class="metric-value">
+                  <span id="up">—</span>
+                  <span class="metric-unit">Mbps</span>
+                </div>
+              </article>
+
+              <article class="metric-card">
+                <div class="metric-label">
+                  <span class="metric-dot" aria-hidden="true"></span>
+                  HTTP latency
+                </div>
+                <div class="metric-value">
+                  <span id="ping">—</span>
+                  <span class="metric-unit">ms</span>
+                </div>
+              </article>
+
+              <article class="metric-card">
+                <div class="metric-label">
+                  <span class="metric-dot" aria-hidden="true"></span>
+                  Jitter
+                </div>
+                <div class="metric-value">
+                  <span id="jitter">—</span>
+                  <span class="metric-unit">ms</span>
+                </div>
+              </article>
+
+              <article class="metric-card">
+                <div class="metric-label">
+                  <span class="metric-dot" aria-hidden="true"></span>
+                  Failed HTTP probes
+                </div>
+                <div class="metric-value">
+                  <span id="probes">—</span>
+                  <span class="metric-unit">%</span>
+                </div>
+              </article>
+            </div>
+          </section>
+
+          <section class="panel history-panel" aria-labelledby="history-title">
+            <div class="section-title">
+              <h2 id="history-title">Recent tests</h2>
+              <div class="history-actions">
+                <button id="export-history" class="quiet-button" type="button">Export CSV</button>
+                <button id="clear-history" class="quiet-button" type="button">Clear</button>
+              </div>
+            </div>
+            <ol id="history-list" class="history-list">
+              <li class="history-empty">Your completed tests will appear here.</li>
+            </ol>
+          </section>
+        </div>
+      </main>
+
+      <footer class="footer">
+        <span><strong>SpeedTest</strong> · Browser-based network measurements</span>
+        <span>Results depend on your device, network and test server.</span>
+      </footer>
+    </div>
+  </body>
 </html>
