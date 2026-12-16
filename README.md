@@ -115,7 +115,7 @@ These measurements are useful for comparing connections under similar conditions
 - **Jitter is an estimate.** It is calculated as the average absolute difference between consecutive successful HTTP latency samples. It is not a standards-based one-way packet-delay measurement.
 - **Failed probes are not packet loss.** The displayed percentage counts failed HTTP requests. Browsers use TCP for these requests, which can hide lower-level packet retransmissions.
 - **Download throughput** is calculated from bytes read from the streamed HTTP response during the measurement window.
-- **Upload throughput** uses the byte count confirmed by the server, rather than counting bytes only queued or transmitted by the browser.
+- **Upload throughput** uses browser-reported XHR upload progress during the measurement window. When an upload request completes, the client also validates that the server confirms the full request body. An unfinished request at the end of the window can still contribute its reported transfer progress, which avoids reporting zero throughput on slow connections.
 - Results depend on server bandwidth, server load, geographic distance, browser performance, Wi-Fi conditions, VPNs, and other traffic on the connection.
 - This repository currently has one test-server deployment. Selecting between geographic test servers requires deploying additional regional instances and adding a server-discovery mechanism.
 
