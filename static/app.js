@@ -20,7 +20,7 @@
 
     const response = await fetch("/config", { cache: "no-store" });
     if (!response.ok) {
-      throw new Error(\`Could not load test configuration (HTTP \${response.status})\`);
+      throw new Error(`Could not load test configuration (HTTP ${response.status})`);
     }
 
     const config = await response.json();
