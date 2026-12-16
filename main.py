@@ -9,11 +9,49 @@ from slowapi.util import get_remote_address
 
 BASE_DIR = Path(__file__).parent
 CHUNK = os.urandom(1024 * 1024)  # 1 MiB of incompressible data, generated once
-MAX_DOWNLOAD_MB = 200
-MAX_UPLOAD_BYTES = 64 * 1024 * 1024
+
+MAX_DOWNLOAD_MB_HARD_LIMIT = 200
+MAX_UPLOAD_BYTES_HARD_LIMIT = 64 * 1024 * 1024
+
+
+def bounded_env_int(
+    name: str,
+    default: int,
+    *,
+    minimum: int,
+    maximum: int,
+) -> int:
+    """Read an integer environment setting and enforce safe bounds."""
+    raw_value = os.getenv(name, str(default))
+    try:
+        value = int(raw_value)
+    except ValueError as exc:
+        raise RuntimeError(f"{name} must be an integer") from exc
+
+    if not minimum <= value <= maximum:
+        raise RuntimeError(
+            f"{name} must be between {minimum} and {maximum}"
+        )
+    return value
+
+
+MAX_DOWNLOAD_MB = bounded_env_int(
+    "MAX_DOWNLOAD_MB",
+    100,
+    minimum=1,
+    maximum=MAX_DOWNLOAD_MB_HARD_LIMIT,
+)
+MAX_UPLOAD_BYTES = bounded_env_int(
+    "MAX_UPLOAD_BYTES",
+    8 * 1024 * 1024,
+    minimum=1024,
+    maximum=MAX_UPLOAD_BYTES_HARD_LIMIT,
+)
+
 NO_CACHE = {
-    "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+    "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0, no-transform",
     "Pragma": "no-cache",
+    "X-Content-Type-Options": "nosniff",
 }
 
 limiter = Limiter(key_func=get_remote_address)
@@ -25,6 +63,12 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 @app.get("/")
 async def index() -> FileResponse:
     return FileResponse(BASE_DIR / "static" / "index.html", headers=NO_CACHE)
+
+
+@app.get("/health")
+async def health() -> JSONResponse:
+    """Lightweight health check for deployment platforms and monitors."""
+    return JSONResponse({"status": "ok"})
 
 
 @app.get("/ping")
@@ -43,16 +87,45 @@ async def download(
         for _ in range(mb):
             yield CHUNK
 
-    headers = {**NO_CACHE, "Content-Length": str(mb * len(CHUNK))}
-    return StreamingResponse(stream(), media_type="application/octet-stream", headers=headers)
+    headers = {
+        **NO_CACHE,
+        "Content-Length": str(mb * len(CHUNK)),
+    }
+    return StreamingResponse(
+        stream(),
+        media_type="application/octet-stream",
+        headers=headers,
+    )
 
 
 @app.post("/upload")
 @limiter.limit("300/minute")
 async def upload(request: Request) -> JSONResponse:
+    # Reject oversized requests before consuming their body when the client
+    # supplies Content-Length. The streamed check below remains authoritative
+    # for requests without that header or with chunked transfer encoding.
+    content_length = request.headers.get("content-length")
+    if content_length is not None:
+        try:
+            declared_length = int(content_length)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid Content-Length header",
+            ) from exc
+
+        if declared_length < 0:
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid Content-Length header",
+            )
+        if declared_length > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="Payload too large")
+
     received = 0
     async for chunk in request.stream():
         received += len(chunk)
         if received > MAX_UPLOAD_BYTES:
             raise HTTPException(status_code=413, detail="Payload too large")
+
     return JSONResponse({"received": received}, headers=NO_CACHE)
