@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width, initial-scale=1">
+ <title>Speed Test</title>
+ <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+</head>
+
+<body class="bg-slate-900 text-slate-100 min-h-screen flex items-center justify-center p-4">
+ <main class="w-full max-w-md bg-slate-800 rounded-2xl p-6 shadow-xl">
+  <h1 class="text-xl font-semibold mb-4">Speed Test</h1>
+  <div class="grid grid-cols-3 gap-3 text-center mb-6">
+   <div class="bg-slate-700 rounded-lg p-3">
+    <div class="text-xs text-slate-400">Ping (ms)</div>
+    <div id="ping" class="text-2xl font-mono">-</div>
+   </div>
+   <div class="bg-slate-700 rounded-lg p-3">
+    <div class="text-xs text-slate-400">Download (Mbps)</div>
+    <div id="down" class="text-2xl font-mono">-</div>
+   </div>
+   <div class="bg-slate-700 rounded-lg p-3">
+    <div class="text-xs text-slate-400">Upload (Mbps)</div>
+    <div id="up" class="text-2xl font-mono">-</div>
+   </div>
+  </div>
+  <div class="text-xs text-slate-400 mb-4">Jitter: <span id="jitter">-</span> ms &middot; <span id="status">Idle</span>
+  </div>
+  <button id="start"
+   class="w-full bg-sky-500 hover:bg-sky-400 disabled:opacity-50 rounded-lg py-2 font-medium">Start</button>
+ </main>
+ <script>
+  const $ = (id) => document.getElementById(id);
+  const DURATION_MS = 8000;
+  const STREAMS = 4;
+  const mbps = (bytes, ms) => ((bytes * 8) / 1e6) / (ms / 1000);
+
+  async function testPing(n = 10) {
+   const rtts = [];
+   await fetch("/ping", { cache: "no-store" }); // warm up connection
+   for (let i = 0; i < n; i++) {
+    const t = performance.now();
+    await fetch("/ping?" + Math.random(), { cache: "no-store" });
+    rtts.push(performance.now() - t);
+   }
+   rtts.sort((a, b) => a - b);
+   const median = rtts[Math.floor(n / 2)];
+   const jitter = rtts.slice(1).reduce((s, v, i) => s + Math.abs(v - rtts[i]), 0) / (n - 1);
+   return { median, jitter };
+  }
+
+  async function testDownload() {
+   const ctrl = new AbortController();
+   let total = 0;
+   const start = performance.now();
+   const timer = setTimeout(() => ctrl.abort(), DURATION_MS);
+   const worker = async () => {
+    try {
+     while (!ctrl.signal.aborted) {
+      const res = await fetch(`/download?mb=100&r=${Math.random()}`, { cache: "no-store", signal: ctrl.signal });
+      const reader = res.body.getReader();
+      for (; ;) {
+       const { done, value } = await reader.read();
+       if (done) break;
+       total += value.length;
+       $("down").textContent = mbps(total, performance.now() - start).toFixed(1);
+      }
+     }
+    } catch (e) { if (e.name !== "AbortError") throw e; }
+   };
+   await Promise.all(Array.from({ length: STREAMS }, worker));
+   clearTimeout(timer);
+   return mbps(total, performance.now() - start);
+  }
+
+  async function testUpload() {
+   const payload = new Blob([crypto.getRandomValues(new Uint8Array(65536))]);
+   const body = new Blob(Array(128).fill(payload)); // 8 MiB
+   let total = 0, aborted = false;
+   const xhrs = new Set();
+   const start = performance.now();
+   const timer = setTimeout(() => { aborted = true; xhrs.forEach((x) => x.abort()); }, DURATION_MS);
+   const worker = async () => {
+    while (!aborted) {
+     await new Promise((resolve) => {
+      const xhr = new XMLHttpRequest();
+      xhrs.add(xhr);
+      let last = 0;
+      xhr.upload.onprogress = (e) => {
+       total += e.loaded - last; last = e.loaded;
+       $("up").textContent = mbps(total, performance.now() - start).toFixed(1);
+      };
+      xhr.onloadend = () => { xhrs.delete(xhr); resolve(); };
+      xhr.open("POST", "/upload");
+      xhr.send(body);
+     });
+    }
+   };
+   await Promise.all(Array.from({ length: 3 }, worker));
+   clearTimeout(timer);
+   return mbps(total, performance.now() - start);
+  }
+
+  $("start").onclick = async () => {
+   const btn = $("start");
+   btn.disabled = true;
+   ["ping", "down", "up", "jitter"].forEach((id) => ($(id).textContent = "-"));
+   try {
+    $("status").textContent = "Testing latency...";
+    const { median, jitter } = await testPing();
+    $("ping").textContent = median.toFixed(0);
+    $("jitter").textContent = jitter.toFixed(1);
+    $("status").textContent = "Testing download...";
+    $("down").textContent = (await testDownload()).toFixed(1);
+    $("status").textContent = "Testing upload...";
+    $("up").textContent = (await testUpload()).toFixed(1);
+    $("status").textContent = "Done";
+   } catch (e) {
+    $("status").textContent = "Error: " + e.message;
+   } finally {
+    btn.disabled = false;
+   }
+  };
+ </script>
+</body>
+
+</html>
