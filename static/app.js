@@ -285,15 +285,14 @@
   async function testUpload(maxUploadBytes) {
     const body = createUploadBody(maxUploadBytes);
 
-    let acknowledgedBytes = 0;
-    let inFlightBytes = 0;
+    let sentBytes = 0;
     let stopped = false;
     const requests = new Set();
     const startedAt = performance.now();
 
     const updateUploadGauge = () => {
       const elapsed = Math.max(1, performance.now() - startedAt);
-      setGauge(mbps(acknowledgedBytes + inFlightBytes, elapsed), "Mbps");
+      setGauge(mbps(sentBytes, elapsed), "Mbps");
     };
 
     const sendUpload = () =>
@@ -303,26 +302,22 @@
         let lastLoaded = 0;
         requests.add(xhr);
 
-        const finish = (error, confirmedBytes = 0) => {
+        const finish = (error) => {
           if (settled) return;
           settled = true;
           requests.delete(xhr);
-          inFlightBytes = Math.max(0, inFlightBytes - lastLoaded);
 
           if (error) {
-            updateUploadGauge();
             reject(error);
             return;
           }
 
-          acknowledgedBytes += confirmedBytes;
-          updateUploadGauge();
           resolve();
         };
 
         xhr.upload.onprogress = (event) => {
           const loaded = Math.min(event.loaded, body.size);
-          inFlightBytes += Math.max(0, loaded - lastLoaded);
+          sentBytes += Math.max(0, loaded - lastLoaded);
           lastLoaded = loaded;
           updateUploadGauge();
         };
@@ -337,12 +332,11 @@
             const result = JSON.parse(xhr.responseText);
             if (
               !Number.isSafeInteger(result.received) ||
-              result.received < 0 ||
-              result.received > body.size
+              result.received !== body.size
             ) {
-              throw new Error("Server returned an invalid upload byte count");
+              throw new Error("Server did not confirm the complete upload");
             }
-            finish(null, result.received);
+            finish();
           } catch (error) {
             finish(error);
           }
@@ -384,10 +378,10 @@
     }
 
     const elapsed = Math.min(DURATION_MS, performance.now() - startedAt);
-    if (acknowledgedBytes === 0) {
-      throw new Error("The server did not confirm any uploaded data");
+    if (sentBytes === 0) {
+      throw new Error("No upload data was sent by the browser");
     }
-    return mbps(acknowledgedBytes, Math.max(1, elapsed));
+    return mbps(sentBytes, Math.max(1, elapsed));
   }
 
   async function runTest() {
