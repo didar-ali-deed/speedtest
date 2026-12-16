@@ -37,89 +37,201 @@
   const mbps = (bytes, ms) => ((bytes * 8) / 1e6) / (ms / 1000);
 
   async function testPing(n = 10) {
-   const rtts = [];
-   await fetch("/ping", { cache: "no-store" }); // warm up connection
-   for (let i = 0; i < n; i++) {
-    const t = performance.now();
-    await fetch("/ping?" + Math.random(), { cache: "no-store" });
-    rtts.push(performance.now() - t);
+   if (!Number.isInteger(n) || n < 2) {
+    throw new Error("Ping test requires at least two samples");
    }
-   rtts.sort((a, b) => a - b);
-   const median = rtts[Math.floor(n / 2)];
-   const jitter = rtts.slice(1).reduce((s, v, i) => s + Math.abs(v - rtts[i]), 0) / (n - 1);
+
+   const samples = [];
+   const warmup = await fetch("/ping", { cache: "no-store" });
+   if (!warmup.ok) throw new Error(`Ping warm-up failed (HTTP ${warmup.status})`);
+
+   for (let i = 0; i < n; i++) {
+    const startedAt = performance.now();
+    const response = await fetch("/ping?" + Math.random(), { cache: "no-store" });
+    if (!response.ok) throw new Error(`Ping request failed (HTTP ${response.status})`);
+    samples.push(performance.now() - startedAt);
+   }
+
+   // Jitter uses consecutive samples in measurement order, not sorted values.
+   const jitter = samples.slice(1).reduce(
+    (sum, value, index) => sum + Math.abs(value - samples[index]),
+    0
+   ) / (samples.length - 1);
+
+   const sorted = [...samples].sort((a, b) => a - b);
+   const middle = Math.floor(sorted.length / 2);
+   const median = sorted.length % 2
+    ? sorted[middle]
+    : (sorted[middle - 1] + sorted[middle]) / 2;
+
    return { median, jitter };
   }
 
   async function testDownload() {
-   const ctrl = new AbortController();
+   const controller = new AbortController();
    let total = 0;
-   const start = performance.now();
-   const timer = setTimeout(() => ctrl.abort(), DURATION_MS);
+   const startedAt = performance.now();
+
    const worker = async () => {
     try {
-     while (!ctrl.signal.aborted) {
-      const res = await fetch(`/download?mb=100&r=${Math.random()}`, { cache: "no-store", signal: ctrl.signal });
-      const reader = res.body.getReader();
-      for (; ;) {
-       const { done, value } = await reader.read();
-       if (done) break;
-       total += value.length;
-       $("down").textContent = mbps(total, performance.now() - start).toFixed(1);
+     while (!controller.signal.aborted) {
+      const response = await fetch(
+       `/download?mb=100&r=${Math.random()}`,
+       { cache: "no-store", signal: controller.signal }
+      );
+
+      if (!response.ok) {
+       throw new Error(`Download request failed (HTTP ${response.status})`);
+      }
+      if (!response.body) {
+       throw new Error("Streaming response is not available in this browser");
+      }
+
+      const reader = response.body.getReader();
+      try {
+       while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        $("down").textContent = mbps(
+         total,
+         Math.max(1, performance.now() - startedAt)
+        ).toFixed(1);
+       }
+      } finally {
+       reader.releaseLock();
       }
      }
-    } catch (e) { if (e.name !== "AbortError") throw e; }
+    } catch (error) {
+     if (error.name !== "AbortError") {
+      controller.abort();
+      throw error;
+     }
+    }
    };
-   await Promise.all(Array.from({ length: STREAMS }, worker));
-   clearTimeout(timer);
-   return mbps(total, performance.now() - start);
+
+   const timer = setTimeout(() => controller.abort(), DURATION_MS);
+   try {
+    await Promise.all(Array.from({ length: STREAMS }, worker));
+   } finally {
+    clearTimeout(timer);
+    controller.abort();
+   }
+
+   const elapsed = Math.min(DURATION_MS, performance.now() - startedAt);
+   if (total === 0) throw new Error("No download data was received");
+   return mbps(total, Math.max(1, elapsed));
   }
 
   async function testUpload() {
    const payload = new Blob([crypto.getRandomValues(new Uint8Array(65536))]);
-   const body = new Blob(Array(128).fill(payload)); // 8 MiB
-   let total = 0, aborted = false;
+   const body = new Blob(Array(128).fill(payload)); // 8 MiB per request
+   let acknowledgedBytes = 0;
+   let stopped = false;
    const xhrs = new Set();
-   const start = performance.now();
-   const timer = setTimeout(() => { aborted = true; xhrs.forEach((x) => x.abort()); }, DURATION_MS);
+   const startedAt = performance.now();
+
+   const sendUpload = () => new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    let settled = false;
+    xhrs.add(xhr);
+
+    const finish = (error, bytes = 0) => {
+     if (settled) return;
+     settled = true;
+     xhrs.delete(xhr);
+
+     if (error) {
+      reject(error);
+      return;
+     }
+
+     acknowledgedBytes += bytes;
+     $("up").textContent = mbps(
+      acknowledgedBytes,
+      Math.max(1, performance.now() - startedAt)
+     ).toFixed(1);
+     resolve();
+    };
+
+    xhr.onload = () => {
+     if (xhr.status < 200 || xhr.status >= 300) {
+      finish(new Error(`Upload request failed (HTTP ${xhr.status})`));
+      return;
+     }
+
+     try {
+      const result = JSON.parse(xhr.responseText);
+      if (!Number.isSafeInteger(result.received) || result.received < 0 ||
+          result.received > body.size) {
+       throw new Error("Server returned an invalid upload byte count");
+      }
+      finish(null, result.received);
+     } catch (error) {
+      finish(error);
+     }
+    };
+
+    xhr.onerror = () => finish(new Error("Upload network error"));
+    xhr.onabort = () => finish(
+     stopped ? null : new Error("Upload was cancelled unexpectedly")
+    );
+
+    xhr.open("POST", "/upload");
+    xhr.send(body);
+   });
+
    const worker = async () => {
-    while (!aborted) {
-     await new Promise((resolve) => {
-      const xhr = new XMLHttpRequest();
-      xhrs.add(xhr);
-      let last = 0;
-      xhr.upload.onprogress = (e) => {
-       total += e.loaded - last; last = e.loaded;
-       $("up").textContent = mbps(total, performance.now() - start).toFixed(1);
-      };
-      xhr.onloadend = () => { xhrs.delete(xhr); resolve(); };
-      xhr.open("POST", "/upload");
-      xhr.send(body);
-     });
+    while (!stopped) {
+     await sendUpload();
     }
    };
-   await Promise.all(Array.from({ length: 3 }, worker));
-   clearTimeout(timer);
-   return mbps(total, performance.now() - start);
+
+   const timer = setTimeout(() => {
+    stopped = true;
+    xhrs.forEach((xhr) => xhr.abort());
+   }, DURATION_MS);
+
+   try {
+    await Promise.all(Array.from({ length: 3 }, worker));
+   } catch (error) {
+    stopped = true;
+    xhrs.forEach((xhr) => xhr.abort());
+    throw error;
+   } finally {
+    clearTimeout(timer);
+    stopped = true;
+    xhrs.forEach((xhr) => xhr.abort());
+   }
+
+   const elapsed = Math.min(DURATION_MS, performance.now() - startedAt);
+   if (acknowledgedBytes === 0) {
+    throw new Error("The server did not confirm any uploaded data");
+   }
+   return mbps(acknowledgedBytes, Math.max(1, elapsed));
   }
 
   $("start").onclick = async () => {
-   const btn = $("start");
-   btn.disabled = true;
+   const button = $("start");
+   button.disabled = true;
    ["ping", "down", "up", "jitter"].forEach((id) => ($(id).textContent = "-"));
+
    try {
     $("status").textContent = "Testing latency...";
     const { median, jitter } = await testPing();
-    $("ping").textContent = median.toFixed(0);
+    $("ping").textContent = median.toFixed(1);
     $("jitter").textContent = jitter.toFixed(1);
+
     $("status").textContent = "Testing download...";
     $("down").textContent = (await testDownload()).toFixed(1);
+
     $("status").textContent = "Testing upload...";
     $("up").textContent = (await testUpload()).toFixed(1);
     $("status").textContent = "Done";
-   } catch (e) {
-    $("status").textContent = "Error: " + e.message;
+   } catch (error) {
+    $("status").textContent = "Error: " + error.message;
    } finally {
-    btn.disabled = false;
+    button.disabled = false;
    }
   };
  </script>
