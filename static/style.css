@@ -378,6 +378,40 @@ a:focus-visible {
   font-size: 0.69rem;
 }
 
+
+.quiet-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 31px;
+  padding: 6px 10px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 9px;
+  color: #b9c9dc;
+  background: rgba(10, 18, 31, 0.45);
+  cursor: pointer;
+  font-size: 0.67rem;
+  font-weight: 680;
+  white-space: nowrap;
+  transition: color 150ms ease, border-color 150ms ease, background 150ms ease;
+}
+
+.quiet-button:hover {
+  border-color: rgba(72, 216, 238, 0.42);
+  color: var(--cyan);
+  background: rgba(72, 216, 238, 0.07);
+}
+
+.quiet-button[hidden] {
+  display: none;
+}
+
+.history-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .metric-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
