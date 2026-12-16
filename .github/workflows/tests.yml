@@ -31,3 +31,6 @@ jobs:
 
       - name: Run API tests
         run: python -m pytest -q
+
+      - name: Check browser JavaScript syntax
+        run: node --check static/app.js
