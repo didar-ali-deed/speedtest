@@ -66,3 +66,15 @@ def test_frontend_assets_are_served():
     assert "text/css" in css_response.headers["content-type"]
     assert js_response.status_code == 200
     assert "javascript" in js_response.headers["content-type"]
+
+
+
+def test_config_exposes_bounded_transfer_limits():
+    response = client.get("/config")
+    assert response.status_code == 200
+
+    config = response.json()
+    assert config["default_download_mb"] == min(100, MAX_DOWNLOAD_MB)
+    assert config["max_download_mb"] == MAX_DOWNLOAD_MB
+    assert config["max_upload_bytes"] == MAX_UPLOAD_BYTES
+    assert "no-store" in response.headers["cache-control"]
