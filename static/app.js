@@ -34,7 +34,10 @@
     document.querySelectorAll("[data-stage]").forEach((element) => {
       const index = stages.indexOf(element.dataset.stage);
       element.classList.toggle("is-active", index === activeIndex);
-      element.classList.toggle("is-done", activeIndex >= 0 && index < activeIndex);
+      element.classList.toggle(
+        "is-done",
+        activeStage === "complete" || (activeIndex >= 0 && index < activeIndex),
+      );
     });
   }
 
@@ -100,7 +103,10 @@
 
   function saveHistory(result) {
     const history = readHistory();
-    history.unshift({ ...result, timestamp: new Date().toISOString() });
+    history.unshift({
+      ...result,
+      timestamp: result.timestamp || new Date().toISOString(),
+    });
     try {
       localStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(0, HISTORY_LIMIT)));
     } catch {
@@ -370,7 +376,14 @@
       const upload = await testUpload();
       $("up").textContent = upload.toFixed(1);
 
-      const result = { ping: median, jitter, failureRate, download, upload };
+      const result = {
+        ping: median,
+        jitter,
+        failureRate,
+        download,
+        upload,
+        timestamp: new Date().toISOString(),
+      };
       latestResult = result;
       $("share-result").hidden = false;
       setGauge(download, "Mbps");
@@ -394,7 +407,7 @@
       `HTTP latency: ${result.ping.toFixed(1)} ms`,
       `HTTP jitter estimate: ${result.jitter.toFixed(1)} ms`,
       `Failed HTTP probes: ${result.failureRate.toFixed(1)}%`,
-      `Tested: ${new Date().toLocaleString()}`,
+      `Tested: ${new Date(result.timestamp).toLocaleString()}`,
     ].join("\n");
   }
 
@@ -456,7 +469,7 @@
     document.body.append(link);
     link.click();
     link.remove();
-    URL.revokeObjectURL(objectUrl);
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
     setStatus("History exported as CSV", "success");
   });
 
